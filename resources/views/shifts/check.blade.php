@@ -47,18 +47,9 @@
                         @php($summary = app(App\Services\AttemptSummary::class)->describe($attempt))
                         <p class="mt-3 text-base font-semibold text-slate-900">{{ $summary['headline'] }}</p>
                         <p class="mt-1 text-sm text-slate-600">{{ $summary['detail'] }}</p>
-                        @if($attempt->gate_outcome === 'accepted')
-                            <p class="mt-2 text-xs text-slate-500">Photo pre-check passed: “{{ $attempt->gate_class }}” ({{ number_format($attempt->gate_confidence * 100, 1) }}%).</p>
-                        @endif
-                        @if($attempt->confidence !== null)
-                            <p class="mt-1 text-xs text-slate-500">Score from the {{ ($attempt->analysis_config['analysis_type'] ?? 'classification') === 'object_detection' ? 'detection' : 'classification' }} model, as reported by the model.</p>
-                        @endif
                         @can('viewAny', App\Models\VisionModel::class)
-                            @if($attempt->gate_model)
-                                <p class="mt-1 break-all text-xs text-slate-500">Pre-check model: {{ $attempt->gate_model }}</p>
-                            @endif
-                            @if($attempt->status !== 'error' && $attempt->model_version && $attempt->result !== 'invalid_photo')
-                                <p class="mt-1 break-all text-xs text-slate-500">Model: {{ $attempt->model_version }} · The score is the model's own estimate, not measured accuracy.</p>
+                            @if($attempt->status !== 'error' && $attempt->model_version)
+                                <p class="mt-2 break-all text-xs text-slate-500">Model: {{ $attempt->model_version }} · The score is the model's own estimate, not measured accuracy.</p>
                             @endif
                         @endcan
                     @else
