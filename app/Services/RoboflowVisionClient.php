@@ -4,13 +4,15 @@ namespace App\Services;
 
 use App\Http\Requests\Admin\SaveVisionModelRequest;
 use App\Models\InspectionAttempt;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use RuntimeException;
 use Throwable;
 
 class RoboflowVisionClient
 {
+    public function __construct(private RoboflowTransport $transport, private PhotoPreprocessor $preprocessor, private PhotoGate $gate) {}
+
     /** @return array<string, mixed> */
     public function analyse(InspectionAttempt $attempt): array
     {
@@ -26,7 +28,6 @@ class RoboflowVisionClient
             || abs((float) $settings['confidence_threshold'] - $attempt->confidence_threshold) > 0.000001) {
             return ['error' => 'configuration_error', 'retryable' => false, 'detail' => $this->configurationProblem($attempt, $settings, $key)];
         }
-        $responseBody = null;
         try {
             $photo = $attempt->photo;
             $disk = Storage::disk('inspection-photos');
@@ -34,43 +35,36 @@ class RoboflowVisionClient
                 || ! $disk->exists($photo->path) || $disk->size($photo->path) > 10 * 1024 * 1024) {
                 return ['error' => 'photo_unavailable', 'retryable' => false, 'detail' => 'photo_missing'];
             }
-            $bytes = $disk->get($photo->path);
-            if (! is_string($bytes) || $bytes === '') {
-                return ['error' => 'photo_unavailable', 'retryable' => false, 'detail' => 'photo_empty'];
-            }
-            $workspace = rawurlencode($settings['workspace']);
-            $workflow = rawurlencode($settings['workflow_id']);
-            $path = $settings['api_route'] === 'infer' ? '/infer/workflows/'.$workspace.'/'.$workflow : '/'.$workspace.'/workflows/'.$workflow;
-            $response = Http::acceptJson()->connectTimeout(5)->timeout(30)
-                ->withoutRedirecting()->withOptions(['stream' => true])
-                ->withHeaders(['Idempotency-Key' => $attempt->submission_key])
-                ->post('https://serverless.roboflow.com'.$path, [
-                    'api_key' => $key,
-                    'inputs' => [$settings['input_name'] => ['type' => 'base64', 'value' => base64_encode($bytes)]],
-                ]);
-            $responseBody = $response->toPsrResponse()->getBody();
-            if ($response->status() !== 200) {
-                return ['error' => 'service_unavailable', 'retryable' => $response->status() === 429 || $response->serverError(), 'detail' => 'http_'.$response->status()];
-            }
-            $body = '';
-            while (! $responseBody->eof() && strlen($body) < 65537) {
-                $chunk = $responseBody->read(65537 - strlen($body));
-                if ($chunk === '') {
-                    break;
-                }
-                $body .= $chunk;
-            }
-            $data = strlen($body) <= 65536 ? json_decode($body, true) : null;
-
-            return $settings['analysis_type'] === 'object_detection'
-                ? $this->normalizeDetection($attempt, $settings, $data)
-                : $this->normalize($attempt, $settings, $data);
+            $bytes = $this->preprocessor->forAttempt($attempt);
+        } catch (RuntimeException $exception) {
+            return ['error' => 'photo_unavailable', 'retryable' => false, 'detail' => $exception->getMessage()];
         } catch (Throwable $exception) {
-            // HTTP exception text can contain private photographs and the API key; only its class is reported.
-            return ['error' => 'service_unavailable', 'retryable' => true, 'detail' => 'exception_'.class_basename($exception)];
-        } finally {
-            $responseBody?->close();
+            return ['error' => 'photo_unavailable', 'retryable' => false, 'detail' => 'preprocess_'.class_basename($exception)];
         }
+        $gate = $this->gate->settingsFor($attempt);
+        if ($gate !== null) {
+            $verdict = $this->gate->evaluate($attempt, $gate, $bytes);
+            if (isset($verdict['error'])) {
+                return $verdict;
+            }
+            $gateFields = ['gate_model' => $verdict['model'], 'gate_class' => $verdict['class'], 'gate_confidence' => $verdict['confidence']];
+            if (! $verdict['accepted']) {
+                return ['result' => 'invalid_photo', 'detected_class' => null, 'confidence' => null, 'boxes' => [], 'observed_outcome' => null, 'decision_mode' => null, 'gate' => $gateFields + ['gate_outcome' => 'rejected']];
+            }
+        }
+        $response = $this->transport->call($attempt, 'model', $settings['model_id'], $settings['workspace'], $settings['workflow_id'], $settings['input_name'], $bytes, $settings['api_route']);
+        if (isset($response['error'])) {
+            return $response;
+        }
+        $data = $response['data'];
+        $result = $settings['analysis_type'] === 'object_detection'
+            ? $this->normalizeDetection($attempt, $settings, $data)
+            : $this->normalize($attempt, $settings, $data);
+        if (isset($result['error'])) {
+            return $result + ['http_status' => 200, 'response_body' => $response['body']];
+        }
+
+        return $gate !== null ? $result + ['gate' => $gateFields + ['gate_outcome' => 'accepted']] : $result;
     }
 
     /** @return array<string, mixed> */

@@ -34,6 +34,20 @@ class PruneInspectionPhotos extends Command
         });
     }
 
+    /** The preprocessed copy and raw Roboflow responses are photo-derived data and follow the photo's retention. */
+    private function purgeSentCopy(InspectionPhoto $photo): void
+    {
+        $attempt = $photo->attempt;
+        if (! $attempt) {
+            return;
+        }
+        if ($attempt->sent_path && ! Storage::disk('inspection-photos')->delete($attempt->sent_path)) {
+            throw new RuntimeException('Could not remove an expired inspection photo.');
+        }
+        $attempt->forceFill(['sent_path' => null])->save();
+        $attempt->calls()->update(['response_body' => null]);
+    }
+
     public function handle(AuditLogger $audit): int
     {
         $this->info('Eligible photos: '.$this->eligible()->count());
@@ -51,6 +65,7 @@ class PruneInspectionPhotos extends Command
                         return;
                     }
                     $photo->forceFill(['purged_at' => now()])->save();
+                    $this->purgeSentCopy($photo);
                     $audit->record('inspection.photo_purged', resource: $photo);
                     if (! Storage::disk('inspection-photos')->delete($photo->path)) {
                         throw new RuntimeException('Could not remove an expired inspection photo.');

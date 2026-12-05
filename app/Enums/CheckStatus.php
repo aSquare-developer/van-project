@@ -9,6 +9,7 @@ enum CheckStatus: string
     case Failed = 'failed';
     case Inconclusive = 'inconclusive';
     case AnalysisError = 'analysis_error';
+    case InvalidPhoto = 'invalid_photo';
 
     public function label(): string
     {
@@ -18,6 +19,7 @@ enum CheckStatus: string
             self::Failed => 'Not passed',
             self::Inconclusive => 'Unable to verify',
             self::AnalysisError => 'Analysis error',
+            self::InvalidPhoto => 'Retake photo',
         };
     }
 
@@ -29,6 +31,7 @@ enum CheckStatus: string
             self::Failed => 'The required condition was not met.',
             self::Inconclusive => 'The image did not provide enough information to verify this item.',
             self::AnalysisError => 'Analysis could not be completed. This does not mean the item is missing.',
+            self::InvalidPhoto => 'The photo does not show the item clearly enough to check. Retake it.',
         };
     }
 }

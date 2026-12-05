@@ -127,11 +127,11 @@ class RoboflowVisionTest extends TestCase
             $this->assertSame(30, $this->options['timeout']);
             $this->assertSame(['api_key', 'inputs'], array_keys($request->data()));
             $this->assertSame('base64', $request['inputs']['image']['type']);
-            $this->assertSame(Storage::disk('inspection-photos')->get($attempt->photo->path), base64_decode($request['inputs']['image']['value'], true));
+            $this->assertSame(Storage::disk('inspection-photos')->get($attempt->refresh()->sent_path), base64_decode($request['inputs']['image']['value'], true));
 
             return $request->url() === 'https://serverless.roboflow.com/infer/workflows/lisettes-workspace/silicone-shelf-status-test'
                 && $request['api_key'] === 'server-test-key' && ! $request->hasHeader('Authorization')
-                && $request->hasHeader('Idempotency-Key', $attempt->submission_key);
+                && $request->hasHeader('Idempotency-Key', $attempt->submission_key.'-model');
         });
         $this->get('/shifts/'.$check->shift_id.'/checks/'.$check->id)->assertOk()->assertSee('Waiting for administrator review')
             ->assertSee('The model sees “occupied” with a score of 96.8%')->assertDontSee('not measured accuracy')->assertDontSee($attempt->model_version)->assertDontSee('server-test-key');
@@ -169,6 +169,7 @@ class RoboflowVisionTest extends TestCase
         app(InspectionAnalysis::class)->run($attempt->id);
         Log::shouldHaveReceived('warning')->once()->withArgs(function (string $message, array $context) use ($attempt): bool {
             $this->assertSame(['attempt_id' => $attempt->id, 'error_code' => 'service_unavailable', 'detail' => 'http_401',
+                'http_status' => 401, 'response_body' => '{"error":"private [redacted]"}',
                 'retryable' => false, 'analysis_runs' => 1, 'provider' => 'roboflow'], $context);
             $this->assertStringNotContainsString('server-test-key', $message.json_encode($context));
 
@@ -364,7 +365,7 @@ class RoboflowVisionTest extends TestCase
         }
         $this->assertSame('error', $attempt->status);
         Http::assertSentCount(3);
-        Http::assertSent(fn (Request $request): bool => $request->hasHeader('Idempotency-Key', $attempt->submission_key));
+        Http::assertSent(fn (Request $request): bool => $request->hasHeader('Idempotency-Key', $attempt->submission_key.'-model'));
         $this->assertStringNotContainsString('server-test-key', $attempt->toJson());
         foreach ([401, 403, 302, 429] as $status) {
             $attempt = $this->attempt();

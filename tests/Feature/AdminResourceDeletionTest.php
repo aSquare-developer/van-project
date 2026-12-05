@@ -193,12 +193,18 @@ class AdminResourceDeletionTest extends TestCase
         $attempt = InspectionAttempt::factory()->create();
         $attempt->photo->forceFill(['created_at' => now()->subDays(100)])->save();
         Storage::disk('inspection-photos')->put($attempt->photo->path, 'private-photo');
+        Storage::disk('inspection-photos')->put('sent/'.$attempt->id.'.jpg', 'sent-copy');
+        $attempt->forceFill(['sent_path' => 'sent/'.$attempt->id.'.jpg'])->save();
+        $attempt->calls()->forceCreate(['role' => 'model', 'outcome' => 'ok', 'response_body' => '{"raw":true}']);
         $shift = $attempt->check->shift;
         app(ResourceDeletion::class)->delete($shift->assignedBy, $shift);
         $this->artisan('inspections:prune-photos')->expectsOutput('Eligible photos: 1')->assertSuccessful();
         Storage::disk('inspection-photos')->assertExists($attempt->photo->path);
         $this->artisan('inspections:prune-photos', ['--force' => true])->assertSuccessful();
         Storage::disk('inspection-photos')->assertMissing($attempt->photo->path);
+        Storage::disk('inspection-photos')->assertMissing('sent/'.$attempt->id.'.jpg');
+        $this->assertNull($attempt->refresh()->sent_path);
+        $this->assertNull($attempt->calls()->first()->getRawOriginal('response_body'));
         $this->assertDatabaseCount('inspection_attempts', 1);
     }
 
