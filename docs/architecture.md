@@ -44,6 +44,9 @@ Two gates control automatic Roboflow decisions: the immutable revision must opt 
 
 A binary occupied/empty classifier can confidently misclassify a wrong scene, obstruction or unrelated object; the adapter cannot derive target visibility from that score. Validate real held-out photos and, where appropriate, train additional invalid/unclear classes before enabling automatic decisions. A reference photo in a template remains worker guidance and does not train or constrain the classifier. Saved Roboflow Workflows themselves can be edited remotely: use separate Workflow IDs for deployed revisions and pin their model; returned model mismatch is rejected, but identical-model Workflow logic changes cannot be detected by this API contract.
 
+Photo pre-check (gate) and preprocessing: before the main model, an enabled gate (`config/inspections.php` → `gates`, env `SHELF_GATE_*`) classifies the photo with its own Roboflow Workflow. A class other than `accept_class`, or a score below `min_confidence`, ends the attempt as `invalid_photo` (retake) and the main model is not called. Any gate or model error ends as `analysis_error`; there is no mock or fallback path that can produce a pass. Every Roboflow call goes through `RoboflowTransport`, which stores the HTTP status and raw JSON in `inspection_attempt_calls`. Every call sends the same preprocessed JPEG (EXIF rotation, long side at most 1280 px, quality 90, HEIC only if the server has Imagick with HEIC), kept as the attempt's `sent_path` so a result can be reproduced in Roboflow Test. The copy and raw bodies are removed with the photo by retention. `php artisan gate:eval <folder>` measures a gate on `good/` and `bad/` photos at thresholds 0.50 to 0.95.
+
+
 Protocol references: [Workflow HTTP API](https://docs.roboflow.com/workflows/deploy/deploy-a-workflow), [API key transport](https://docs.roboflow.com/reference/inference/inference-sdk/configuration).
 
 ## Legacy custom vision service contract v1

@@ -32,6 +32,11 @@ class AttemptSummary
                 'detail' => 'If the item is in place, retake the photo with it clearly in the frame.',
             ],
             'inconclusive' => $this->inconclusive($attempt, $detection, $target, $class, $found, $minimum, $score),
+            'invalid_photo' => [
+                'headline' => 'The photo does not look like the item to check.',
+                'detail' => 'Move closer so the whole item is in the frame, then retake the photo.'.($attempt->gate_class !== null && $attempt->gate_confidence !== null
+                    ? ' Photo pre-check: “'.$attempt->gate_class.'” ('.$this->percent($attempt->gate_confidence).').' : ''),
+            ],
             'analysis_error' => [
                 'headline' => 'Analysis could not be completed.',
                 'detail' => 'Analysis is unavailable. Contact your administrator or submit a new photo when the service is available.',

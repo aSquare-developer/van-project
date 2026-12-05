@@ -82,6 +82,7 @@ class InspectionAnalysis
             if (isset($result['error'])) {
                 Log::warning('Inspection analysis failed.', [
                     'attempt_id' => $attempt->id, 'error_code' => $result['error'], 'detail' => $result['detail'] ?? null,
+                    'http_status' => $result['http_status'] ?? null, 'response_body' => isset($result['response_body']) ? mb_substr($result['response_body'], 0, 2000) : null,
                     'retryable' => $result['retryable'], 'analysis_runs' => $attempt->analysis_runs,
                     'provider' => $attempt->analysis_config['provider'] ?? 'custom',
                 ]);
@@ -101,6 +102,7 @@ class InspectionAnalysis
                 'detected_class' => $result['detected_class'] ?? null, 'detected_count' => $result['detected_count'] ?? null,
                 'observed_outcome' => $result['observed_outcome'] ?? null, 'decision_mode' => $result['decision_mode'] ?? null, 'confidence' => $result['confidence'] ?? null,
                 'boxes' => $result['boxes'] ?? null, 'analysed_at' => now(), 'processing_token' => null, 'retry_at' => null,
+                ...($result['gate'] ?? []),
             ])->save();
             $latestId = $check->attempts()->max('id');
             if ((int) $latestId === $attempt->id && in_array($shift->status, [ShiftStatus::Assigned, ShiftStatus::InProgress, ShiftStatus::ReturnedForCheck], true)) {
